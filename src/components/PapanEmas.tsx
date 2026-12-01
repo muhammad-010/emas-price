@@ -110,8 +110,8 @@ export default function PapanEmas() {
 
           {data.perkiraan && (
             <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              Twelve Data sedang tidak bisa diakses, acuan sementara diambil dari harga futures (perkiraan,
-              bisa sedikit beda dari XAUUSD spot).
+              Sebagian sumber data sedang tidak bisa diakses, angka sementara memakai sumber cadangan
+              (perkiraan, bisa sedikit beda dari XAUUSD spot).
             </p>
           )}
 

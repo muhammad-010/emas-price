@@ -15,14 +15,14 @@ contoh: (3700 − 3600) = 100 × 320 = 32.000 (naik)
 
 - **Kunci**: setiap hari bursa pukul 11:40 WIB, hasil dikunci = (harga 11:40 hari itu − harga 11:40 hari bursa sebelumnya) × 320. Sabtu/Minggu selalu dilewati (Senin dibanding Jumat).
 - **Harga Asli** = Harga Asli hari bursa sebelumnya + hasil kunci yang dibulatkan ke kelipatan Rp5.000 terdekat.
-  Titik awal: Rp2.060.000 (Selasa, 24 Nov 2026) — ubah di `AWAL` pada `src/components/HargaAsli.tsx`.
+  Titik awal: Rp2.075.000 (Senin, 30 Nov 2026) — ubah di `AWAL` pada `src/components/HargaAsli.tsx`.
 - Tombol **Koreksi** untuk memperbaiki Harga Asli secara manual. Tersimpan di localStorage browser
   (hanya di perangkat yang dipakai mengoreksi); perhitungan berikutnya melanjutkan dari angka koreksi.
 - **Estimasi sekarang** = Harga Asli + hasil live dibulatkan ke Rp5.000.
 
 ## Sumber data
 
-- **Harga live**: gold-api.com (XAU spot).
+- **Harga live**: Swissquote XAU/USD (bid+ask)/2, dikalibrasi sekali sehari ke Twelve Data (selisih ±$4) — tanpa kredit. Cadangan: gold-api.com.
 - **Harga 11:40 WIB & kunci harian**: Twelve Data XAU/USD candle 5 menit. Key bawaan ada di `src/lib/emas.ts`,
   bisa ditimpa env `TWELVEDATA_API_KEY`. Hasilnya di-cache per tanggal (`use cache: remote`), jadi kuota
   800 kredit/hari hampir tidak terpakai.

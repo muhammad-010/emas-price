@@ -95,14 +95,36 @@ const TWELVEDATA_KEY = process.env.TWELVEDATA_API_KEY || "9ccabb5be2f24fb990524e
 // Candle 5 menit ~7 hari ke belakang: cukup untuk acuan, kunci, dan riwayat yang melewati akhir pekan
 const JUMLAH_CANDLE = 2000;
 
-type Live = { harga: number; waktu: number };
+type Live = { harga: number; waktu: number; sumber: "swissquote" | "gold-api" };
 
-async function ambilLive(): Promise<Live> {
-  const spot = await ambilJson("https://api.gold-api.com/price/XAU");
-  const harga = Number(spot.price);
-  if (!Number.isFinite(harga)) throw new Error("Harga live tidak valid");
-  return { harga, waktu: Date.parse(spot.updatedAt) || Date.now() };
+/** Harga tengah (bid+ask)/2 XAU/USD dari feed publik Swissquote — real-time, tanpa key, tanpa kredit. */
+async function hargaSwissquote(): Promise<{ harga: number; waktu: number }> {
+  const d = await ambilJson("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD");
+  const p = d?.[0]?.spreadProfilePrices?.[0];
+  const harga = (Number(p?.bid) + Number(p?.ask)) / 2;
+  if (!Number.isFinite(harga)) throw new Error("Swissquote tidak mengembalikan harga");
+  return { harga, waktu: Number(d[0].ts) || Date.now() };
 }
+
+/**
+ * Harga live: Swissquote + kalibrasi harian (selisih Twelve Data − Swissquote, ±$4) supaya
+ * sejalan dengan Twelve Data tanpa memakan kredit. Cadangan terakhir: gold-api.com
+ * (tidak akurat, pernah meleset ±$27).
+ */
+async function ambilLive(kalibrasi: Promise<number>): Promise<Live> {
+  try {
+    const [sq, k] = await Promise.all([hargaSwissquote(), kalibrasi]);
+    return { harga: sq.harga + k, waktu: sq.waktu, sumber: "swissquote" };
+  } catch (e) {
+    console.error("Swissquote gagal, pakai gold-api:", e);
+    const spot = await ambilJson("https://api.gold-api.com/price/XAU");
+    const harga = Number(spot.price);
+    if (!Number.isFinite(harga)) throw new Error("Harga live tidak valid");
+    return { harga, waktu: Date.parse(spot.updatedAt) || Date.now(), sumber: "gold-api" };
+  }
+}
+
+type DataHarian = { candles: Candle[]; kalibrasi: number };
 
 /**
  * Candle XAU/USD spot dari Twelve Data — target: 1 kredit per hari.
@@ -110,11 +132,14 @@ async function ambilLive(): Promise<Live> {
  * Di-cache per tanggal acuan (`targetIso`): disimpan sampai tanggal acuan berganti,
  * tidak pernah disegarkan ulang di tengah hari.
  */
-async function candleTwelveData(targetIso: string): Promise<Candle[]> {
+async function candleTwelveData(targetIso: string): Promise<DataHarian> {
   "use cache: remote";
-  const seri = await ambilJson(
-    `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=5min&outputsize=${JUMLAH_CANDLE}&timezone=UTC&apikey=${TWELVEDATA_KEY}`
-  );
+  const [seri, sq] = await Promise.all([
+    ambilJson(
+      `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=5min&outputsize=${JUMLAH_CANDLE}&timezone=UTC&apikey=${TWELVEDATA_KEY}`
+    ),
+    hargaSwissquote().catch(() => null),
+  ]);
   if (seri.status === "error") throw new Error(`Twelve Data: ${seri.message}`);
   const candles: Candle[] = (seri.values ?? [])
     .map((v: { datetime: string; open: string; close: string }) => ({
@@ -124,9 +149,15 @@ async function candleTwelveData(targetIso: string): Promise<Candle[]> {
     }))
     .sort((x: Candle, y: Candle) => x.t - y.t);
 
+  // Kalibrasi: harga terkini Twelve Data (close candle berjalan) vs Swissquote di saat yang sama.
+  // Diabaikan bila tidak wajar (> $15) agar data aneh tidak merusak harga live.
+  const terkini = candles.at(-1)?.close;
+  const selisih = sq && terkini ? terkini - sq.harga : 0;
+  const kalibrasi = Math.abs(selisih) <= 15 ? round2(selisih) : 0;
+
   // Data untuk satu tanggal acuan tidak berubah -> simpan lama; besok kuncinya sudah beda
   cacheLife({ stale: 3600, revalidate: 3 * 86400, expire: 7 * 86400 });
-  return candles;
+  return { candles, kalibrasi };
 }
 
 /** Cadangan bila Twelve Data gagal: Yahoo GC=F futures (perkiraan, bisa beda dari spot). */
@@ -143,7 +174,7 @@ async function candleYahoo(): Promise<Candle[]> {
 
 // Lapisan memori per proses server: tetap hemat walau cache Next dilewati
 // (mis. refresh browser saat `next dev`).
-const memori = new Map<string, Candle[]>();
+const memori = new Map<string, DataHarian>();
 const JEDA_AMBIL_MS = 5 * 60 * 1000; // ambil data hari baru mulai 11:45, saat candle 11:40 sudah lengkap
 
 async function ambilCandle(target: number) {
@@ -151,30 +182,32 @@ async function ambilCandle(target: number) {
   const siap = Date.now() >= target + JEDA_AMBIL_MS;
   const kunciCache = new Date(siap ? target : target - SEHARI_MS).toISOString();
   try {
-    let candles = memori.get(kunciCache);
-    if (!candles) {
-      candles = await candleTwelveData(kunciCache);
+    let harian = memori.get(kunciCache);
+    if (!harian) {
+      harian = await candleTwelveData(kunciCache);
       memori.clear();
-      memori.set(kunciCache, candles);
+      memori.set(kunciCache, harian);
     }
-    return { candles, perkiraan: false };
+    return { ...harian, perkiraan: false };
   } catch (e) {
     console.error("Twelve Data gagal, pakai Yahoo:", e);
-    return { candles: await candleYahoo(), perkiraan: true };
+    return { candles: await candleYahoo(), kalibrasi: 0, perkiraan: true };
   }
 }
 
 export async function hitungEmas(): Promise<HasilEmas> {
   const { target, hariIni } = targetJamAcuan();
-  const [live, seri] = await Promise.all([ambilLive(), ambilCandle(target)]);
+  const seriP = ambilCandle(target);
+  const [live, seri] = await Promise.all([ambilLive(seriP.then((x) => x.kalibrasi)), seriP]);
+  const namaLive = live.sumber === "swissquote" ? "Swissquote (live, dikalibrasi)" : "gold-api.com (live)";
   const data = {
     hargaLive: live.harga,
     waktuLive: live.waktu,
     candles: seri.candles,
-    perkiraan: seri.perkiraan,
+    perkiraan: seri.perkiraan || live.sumber === "gold-api",
     sumber: seri.perkiraan
-      ? "gold-api.com (live) + Yahoo GC=F futures (acuan, perkiraan — Twelve Data gagal)"
-      : "gold-api.com (live) + Twelve Data XAU/USD (acuan 11:40)",
+      ? `${namaLive} + Yahoo GC=F futures (acuan, perkiraan — Twelve Data gagal)`
+      : `${namaLive} + Twelve Data XAU/USD (acuan 11:40)`,
   };
   const acuan = hargaHariBursa(data.candles, target);
   if (!acuan) throw new Error(`Data harga jam ${LABEL_ACUAN} WIB tidak ditemukan`);
