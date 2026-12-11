@@ -10,9 +10,9 @@ import type { HasilEmas } from "@/lib/emas";
 
 const KUNCI_STORAGE = "emas-hitung:harga-asli";
 const KELIPATAN = 5000;
-// Harga asli awal: Senin, 30 Nov 2026 (hari kunci 11:40 WIB).
+// Harga asli awal: Kamis, 10 Des 2026 (hari kunci 11:40 WIB).
 // Mengalahkan simpanan otomatis di browser yang tanggalnya <= ini; koreksi manual yang lebih baru tetap dipakai.
-const AWAL: Jangkar = { tanggal: "2026-11-30", harga: 2_075_000, manual: true };
+const AWAL: Jangkar = { tanggal: "2026-12-10", harga: 2_140_000, manual: true };
 
 type Jangkar = { tanggal: string; harga: number; manual?: boolean }; // tanggal = YYYY-MM-DD (WIB)
 
@@ -106,7 +106,10 @@ export default function HargaAsli({ data }: { data: HasilEmas }) {
         <div>
           <p className="text-xs uppercase tracking-wide text-amber-200/80">Harga Asli</p>
           <p className="mt-0.5 text-sm text-zinc-400">
-            {fmtHari(hitung.tanggal)} · {data.jamAcuan} WIB
+            {fmtHari(hitung.tanggal)} ·{" "}
+            {data.riwayatKunci.find((k) => tglKey(k.tanggal) === hitung.tanggal)?.penutupan
+              ? "harga penutupan"
+              : `${data.jamAcuan} WIB`}
             {dikoreksi && <span className="ml-2 rounded bg-amber-400/20 px-1.5 py-0.5 text-xs text-amber-200">dikoreksi</span>}
           </p>
         </div>

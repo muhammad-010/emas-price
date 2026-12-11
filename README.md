@@ -13,9 +13,9 @@ contoh: (3700 − 3600) = 100 × 320 = 32.000 (naik)
 
 ## Kunci & Harga Asli
 
-- **Kunci**: setiap hari bursa pukul 11:40 WIB, hasil dikunci = (harga 11:40 hari itu − harga 11:40 hari bursa sebelumnya) × 320. Sabtu/Minggu selalu dilewati (Senin dibanding Jumat).
+- **Kunci**: setiap hari bursa pukul 11:40 WIB, hasil dikunci = (harga 11:40 hari itu − harga 11:40 hari bursa sebelumnya) × 320. Sabtu dikunci dengan harga penutupan pasar (Jumat 17:00 New York) dan berlaku sampai Senin 11:40; Minggu tidak ada kunci (Senin dibanding Sabtu).
 - **Harga Asli** = Harga Asli hari bursa sebelumnya + hasil kunci yang dibulatkan ke kelipatan Rp5.000 terdekat.
-  Titik awal: Rp2.075.000 (Senin, 30 Nov 2026) — ubah di `AWAL` pada `src/components/HargaAsli.tsx`.
+  Titik awal: Rp2.140.000 (Kamis, 10 Des 2026) — ubah di `AWAL` pada `src/components/HargaAsli.tsx`.
 - Tombol **Koreksi** untuk memperbaiki Harga Asli secara manual. Tersimpan di localStorage browser
   (hanya di perangkat yang dipakai mengoreksi); perhitungan berikutnya melanjutkan dari angka koreksi.
 - **Estimasi sekarang** = Harga Asli + hasil live dibulatkan ke Rp5.000.

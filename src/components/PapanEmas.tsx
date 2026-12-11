@@ -115,7 +115,7 @@ export default function PapanEmas() {
             </p>
           )}
 
-          {data.kunci && <KartuKunci kunci={data.kunci} jam={data.jamAcuan} />}
+          {data.kunci && <KartuKunci kunci={data.kunci} jam={data.jamAcuan} adaKunciNanti={data.adaKunciNanti} />}
 
           <HargaAsli data={data} />
 
@@ -134,7 +134,9 @@ export default function PapanEmas() {
               <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-zinc-100">
                 {fmtUsd(data.hargaAcuan)}
               </p>
-              <p className="mt-1 text-xs text-zinc-500">{fmtTanggal(data.targetAcuan)} · {data.jamAcuan} WIB</p>
+              <p className="mt-1 text-xs text-zinc-500">
+                {fmtTanggal(data.targetAcuan)} · {data.acuanPenutupan ? "harga penutupan" : `${data.jamAcuan} WIB`}
+              </p>
             </div>
           </section>
 
@@ -165,7 +167,15 @@ const gaya = (arah: HasilEmas["arah"]) =>
 
 const fmtRp = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}Rp${fmtAngka(n)}`;
 
-function KartuKunci({ kunci, jam }: { kunci: NonNullable<HasilEmas["kunci"]>; jam: string }) {
+function KartuKunci({
+  kunci,
+  jam,
+  adaKunciNanti,
+}: {
+  kunci: NonNullable<HasilEmas["kunci"]>;
+  jam: string;
+  adaKunciNanti: boolean;
+}) {
   const { warna, panah } = gaya(kunci.arah);
   return (
     <section className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5">
@@ -175,7 +185,7 @@ function KartuKunci({ kunci, jam }: { kunci: NonNullable<HasilEmas["kunci"]>; ja
             🔒 Kunci {kunci.hariIni ? "hari ini" : "sebelumnya"}
           </p>
           <p className="mt-0.5 text-sm text-zinc-300">
-            {fmtTanggal(kunci.tanggal)} · {jam} WIB
+            {fmtTanggal(kunci.tanggal)} · {kunci.penutupan ? "harga penutupan pasar" : `${jam} WIB`}
           </p>
         </div>
         <div className="text-right">
@@ -187,7 +197,8 @@ function KartuKunci({ kunci, jam }: { kunci: NonNullable<HasilEmas["kunci"]>; ja
       </div>
       <p className="mt-3 text-xs text-zinc-500">
         Dibanding {fmtTanggal(kunci.pembanding)}.
-        {!kunci.hariIni && ` Kunci hari ini muncul pukul ${jam} WIB.`}
+        {kunci.penutupan && " Berlaku sampai Senin pukul " + jam + " WIB."}
+        {adaKunciNanti && ` Kunci hari ini muncul pukul ${jam} WIB.`}
       </p>
     </section>
   );

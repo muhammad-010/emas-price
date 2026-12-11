@@ -16,6 +16,8 @@ export type HasilEmas = {
   waktuAcuan: string; // ISO, waktu candle acuan sebenarnya
   targetAcuan: string; // ISO, 11:40 WIB yang dituju (hari ini / kemarin)
   acuanHariIni: boolean;
+  acuanPenutupan: boolean; // acuan = harga penutupan pasar (kunci hari Sabtu)
+  adaKunciNanti: boolean; // hari ini masih akan ada kunci baru (false pada hari Minggu / sudah terkunci)
   jamAcuan: string; // "11:40"
   // Hasil naik/turun yang dikunci pada 11:40 WIB:
   // (harga 11:40 hari acuan − harga 11:40 hari bursa sebelumnya) × PENGALI
@@ -35,6 +37,7 @@ export type Kunci = {
   tanggal: string; // ISO 11:40 WIB hari yang dikunci
   pembanding: string; // ISO 11:40 WIB hari bursa sebelumnya
   hasil: number;
+  penutupan?: boolean; // true = kunci hari Sabtu, memakai harga penutupan pasar Jumat
 };
 
 type Candle = { t: number; open: number; close: number }; // t = epoch ms (awal candle)
@@ -63,17 +66,44 @@ function hargaPadaWaktu(candles: Candle[], target: number): { harga: number; t: 
 const SEHARI_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Harga 11:40 WIB pada hari bursa terakhir yang <= mulai.
- * Sabtu & Minggu (WIB) selalu dilewati — Twelve Data tetap mengirim harga di akhir pekan
- * walau pasar XAUUSD tutup. Hari tanpa data di jam itu (libur) juga dilewati.
+ * Waktu pasar emas tutup sebelum Sabtu `sabtuTarget`: Jumat 17:00 New York
+ * (= Sabtu 05:00 WIB saat AS musim dingin, 04:00 WIB saat musim panas/DST).
  */
-function hargaHariBursa(candles: Candle[], mulai: number) {
+export function waktuTutupPasar(sabtuTarget: number): number {
+  const wib = new Date(sabtuTarget + WIB_OFFSET_MS);
+  const [y, m, d] = [wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate() - 1]; // Jumat
+  const jamNy = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
+  for (const jamUtc of [21, 22]) {
+    const t = Date.UTC(y, m, d, jamUtc);
+    if (Number(jamNy.format(t)) === 17) return t;
+  }
+  return Date.UTC(y, m, d, 22);
+}
+
+type HargaHari = { harga: number; t: number; target: number; penutupan: boolean };
+
+/**
+ * Harga kunci pada hari bursa terakhir yang <= mulai:
+ * - Senin–Jumat: harga 11:40 WIB.
+ * - Sabtu: harga penutupan pasar (Jumat 17:00 New York) — berlaku sampai Senin 11:40.
+ * - Minggu: dilewati (tidak ada kunci baru).
+ * Twelve Data tetap mengirim harga di akhir pekan walau pasar tutup, jadi harga setelah
+ * penutupan tidak dipakai. Hari tanpa data (libur) juga dilewati.
+ */
+export function hargaHariBursa(candles: Candle[], mulai: number): HargaHari | null {
   for (let k = 0; k < 7; k++) {
     const target = mulai - k * SEHARI_MS;
     const hariWib = new Date(target + WIB_OFFSET_MS).getUTCDay();
-    if (hariWib === 0 || hariWib === 6) continue;
+    if (hariWib === 0) continue;
+    if (hariWib === 6) {
+      const tutup = waktuTutupPasar(target);
+      // candle terakhir yang selesai tepat saat/ sebelum pasar tutup -> close-nya
+      const c = candles.filter((x) => x.t + CANDLE_MS <= tutup).at(-1);
+      if (c && c.t >= tutup - 30 * 60 * 1000) return { harga: c.close, t: c.t + CANDLE_MS, target, penutupan: true };
+      continue;
+    }
     const h = hargaPadaWaktu(candles, target);
-    if (h && h.t >= target - 30 * 60 * 1000) return { ...h, target };
+    if (h && h.t >= target - 30 * 60 * 1000) return { ...h, target, penutupan: false };
   }
   return null;
 }
@@ -134,6 +164,7 @@ type DataHarian = { candles: Candle[]; kalibrasi: number };
  */
 async function candleTwelveData(targetIso: string): Promise<DataHarian> {
   "use cache: remote";
+  void targetIso; // hanya sebagai kunci cache: satu entri per tanggal acuan
   const [seri, sq] = await Promise.all([
     ambilJson(
       `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=5min&outputsize=${JUMLAH_CANDLE}&timezone=UTC&apikey=${TWELVEDATA_KEY}`
@@ -230,6 +261,7 @@ export async function hitungEmas(): Promise<HasilEmas> {
       tanggal: new Date(hariBursa[i].target).toISOString(),
       pembanding: new Date(hariBursa[i + 1].target).toISOString(),
       hasil: Math.round(round2(hariBursa[i].harga - hariBursa[i + 1].harga) * PENGALI),
+      ...(hariBursa[i].penutupan && { penutupan: true }),
     });
   }
   const terakhir = riwayatKunci.at(-1);
@@ -244,6 +276,8 @@ export async function hitungEmas(): Promise<HasilEmas> {
     waktuAcuan: new Date(acuan.t).toISOString(),
     targetAcuan: new Date(acuan.target).toISOString(),
     acuanHariIni: hariIni && acuan.target === target,
+    acuanPenutupan: acuan.penutupan,
+    adaKunciNanti: !hariIni && new Date(target + SEHARI_MS + WIB_OFFSET_MS).getUTCDay() !== 0,
     jamAcuan: LABEL_ACUAN,
     kunci,
     riwayatKunci,
